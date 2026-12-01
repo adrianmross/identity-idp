@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Read the per-process dev logs written by `devenv up` (see devenv.nix).
+#
+#   bin/dev-logs [PROCESS|all] [-n LINES] [-f] [--errors]
+#
+# PROCESS is one of web, worker, js, css (default: all). devenv's task runner
+# wraps each line as JSON; this unwraps it back to plain text.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+dir="$root/log/dev"
+procs=(web worker js css)
+target=all
+lines=100
+follow=0
+errors=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -n) lines="$2"; shift 2 ;;
+    -f) follow=1; shift ;;
+    --errors) errors=1; shift ;;
+    -h|--help) sed -n '2,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    all|web|worker|js|css) target="$1"; shift ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+
+[ "$target" = all ] && selected=("${procs[@]}") || selected=("$target")
+
+unwrap() {
+  jq -Rr --unbuffered 'fromjson? // . | if type == "object" then (.message // empty) else . end'
+}
+
+filter() {
+  if [ "$errors" = 1 ]; then
+    grep -iE --line-buffered 'error|exception|fatal|traceback|failed|cannot|refused' || true
+  else
+    cat
+  fi
+}
+
+if [ ! -d "$dir" ]; then
+  echo "No logs in log/dev/. Start the stack with 'make up' (or 'make run-devenv')." >&2
+  exit 1
+fi
+
+for p in "${selected[@]}"; do
+  f="$dir/$p.log"
+  [ -f "$f" ] || continue
+  if [ "$follow" = 1 ]; then
+    tail -n "$lines" -F "$f" | unwrap | sed -u "s/^/[$p] /" | filter &
+  else
+    tail -n "$lines" "$f" | unwrap | sed "s/^/[$p] /" | filter
+  fi
+done
+[ "$follow" = 1 ] && wait
+exit 0

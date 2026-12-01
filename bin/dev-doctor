@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Checks that a checkout is ready to run the dev stack.
+#
+#   bin/dev-doctor           full report, exit 1 if anything is missing
+#   bin/dev-doctor --brief   one line about whether devenv processes are up
+cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
+
+running() {
+  [ -d log/dev ] && [ -n "$(find log/dev -name '*.log' -mmin -2 2>/dev/null | head -1)" ]
+}
+
+if [ "${1:-}" = "--brief" ]; then
+  if running; then
+    echo "dev stack: running (logs: make logs, errors: make logs-errors)"
+  else
+    echo "dev stack: not running (start with: make up)"
+  fi
+  exit 0
+fi
+
+fail=0
+check() { # description, command...
+  local desc="$1"; shift
+  if "$@" >/dev/null 2>&1; then
+    echo "  ok   $desc"
+  else
+    echo "  FAIL $desc"
+    fail=1
+  fi
+}
+
+echo "Dev environment checks"
+check "config/application.yml exists (run: make setup)" test -f config/application.yml
+check "keys and certs linked (run: make setup)" test -e keys -a -e certs
+check "gems installed (run: bundle install)" bundle check
+check "node_modules installed (run: npm ci)" test -d node_modules/.bin
+check "postgres reachable (run: make up)" pg_isready -q -h 127.0.0.1
+check "redis reachable (run: make up)" redis-cli ping
+check "development database exists (run: make setup)" \
+  bash -c "psql -h 127.0.0.1 -lqt | cut -d'|' -f1 | grep -qw identity_idp_development"
+
+echo
+bin/dev-doctor --brief
+exit "$fail"
