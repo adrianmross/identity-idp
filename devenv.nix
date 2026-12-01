@@ -19,10 +19,9 @@ let
     else "${chromeBrowser}/bin/google-chrome-stable";
 in
 {
-  packages = with pkgs; [
-    aws-iam-authenticator
-    aws-vault
-    awscli
+  imports = [ ./nix/options.nix ];
+
+  packages = (with pkgs; [
     detect-secrets
     git
     gnumake
@@ -31,10 +30,14 @@ in
     openssl
     pkgs-unstable.chromedriver
     chromeBrowser
-    ssm-session-manager-plugin
     yubikey-manager
     zlib
-  ];
+  ]) ++ lib.optionals config.idp.awsTools (with pkgs; [
+    aws-iam-authenticator
+    aws-vault
+    awscli
+    ssm-session-manager-plugin
+  ]);
 
   languages = {
     ruby = {
@@ -116,8 +119,10 @@ in
       enable = true;
       name = "detect-secrets";
       description = "Detects high entropy strings that are likely to be passwords.";
-      entry = "detect-secrets-hook";
-      language = "python";
+      # Absolute store path, so the hook works from any shell (agents, IDEs),
+      # not only inside `devenv shell`.
+      entry = "${pkgs.detect-secrets}/bin/detect-secrets-hook";
+      language = "system";
       args = [
         "--baseline"
         ".secrets.baseline"
