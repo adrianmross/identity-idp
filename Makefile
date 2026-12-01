@@ -45,6 +45,13 @@ ARTIFACT_DESTINATION_FILE ?= ./tmp/idp.tar.gz
 	optimize_assets \
 	optimize_svg \
 	run \
+	run-devenv \
+	up \
+	down \
+	ps \
+	logs \
+	logs-errors \
+	doctor \
 	tidy \
 	update \
 	urn \
@@ -229,6 +236,31 @@ tmp/$(HOST).key tmp/$(HOST).crt: ## Self-signed cert for local HTTPS development
 
 run: browsers.json ## Runs the development server
 	foreman start -p $(PORT)
+
+run-devenv: browsers.json ## Runs the development server under devenv (process-compose), logging to log/dev/
+	@mkdir -p log/dev
+	devenv up
+
+up: browsers.json ## Starts the devenv stack detached (agent/CI friendly), logging to log/dev/
+	@mkdir -p log/dev
+	devenv up -d
+
+down: ## Stops the detached devenv stack
+	devenv processes down
+
+ps: ## Lists devenv processes and their state
+	devenv processes list
+
+P ?= all
+N ?= 100
+logs: ## Shows recent dev logs: make logs [P=web|worker|js|css|all] [N=100]
+	@bin/dev-logs $(P) -n $(N)
+
+logs-errors: ## Shows error-looking lines from the recent dev logs
+	@bin/dev-logs --errors -n 500
+
+doctor: ## Checks the checkout is ready to run the dev stack
+	@bin/dev-doctor
 
 urn:
 	@echo "⚱️"
